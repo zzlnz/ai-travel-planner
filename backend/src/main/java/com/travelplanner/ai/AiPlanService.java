@@ -222,14 +222,16 @@ public class AiPlanService {
         return """
             你是旅游行程规划助手。请根据本地POI和天气生成JSON行程。
             城市：%s；开始日期：%s；天数：%s；人数：%s；预算：%s；偏好：%s。
+            每天对应的日期与星期：%s
             天气：%s
             可选POI：%s
-            规则：每天安排2到5个POI；每天最后一个POI选择酒店；景点不能跨天重复；闭馆日不要安排；尽量顺路并控制预算。
+            规则：每天安排2到5个POI，其中至少1个景点；每天最后一个POI选择酒店；景点不能跨天重复；闭馆日不要安排；尽量顺路并控制预算。
             只输出JSON，不要解释。格式：
             {"title":"行程标题","days":[{"dayIndex":1,"stops":[{"poiId":1,"note":"安排理由"}]}]}
             """.formatted(
             request.city(), request.startDate(), request.days(), request.travelerCount(),
             request.budget(), StringUtils.hasText(request.preference()) ? request.preference() : "无",
+            describeDays(request.startDate(), request.days()),
             weather, describePois(pois)
         );
     }
@@ -252,14 +254,27 @@ public class AiPlanService {
             要修改第%s天，用户要求：%s。
             当前安排：%s
             可选POI：%s
-            规则：只输出这一天的JSON；安排2到5个POI；最后一个POI选择酒店；不能使用其他天已经安排的景点；闭馆日不要安排。
+            规则：只输出这一天的JSON；安排2到5个POI，其中至少1个景点；最后一个POI选择酒店；不能使用其他天已经安排的景点；闭馆日不要安排。
             只输出JSON，不要解释。格式：
             {"dayIndex":%s,"stops":[{"poiId":1,"note":"修改理由"}]}
             """.formatted(
-            plan.getCity(), plan.getStartDate().plusDays(request.dayIndex() - 1L), plan.getTravelerCount(),
+            plan.getCity(), dayInfo(plan.getStartDate(), request.dayIndex()), plan.getTravelerCount(),
             plan.getBudget(), weather, request.dayIndex(), request.message(), currentDay, describePois(pois),
             request.dayIndex()
         );
+    }
+
+    private static String describeDays(java.time.LocalDate startDate, Integer days) {
+        StringBuilder builder = new StringBuilder();
+        for (int dayIndex = 1; dayIndex <= days; dayIndex++) {
+            builder.append(dayInfo(startDate, dayIndex)).append("；");
+        }
+        return builder.toString();
+    }
+
+    private static String dayInfo(java.time.LocalDate startDate, int dayIndex) {
+        java.time.LocalDate date = startDate.plusDays(dayIndex - 1L);
+        return "第" + dayIndex + "天=" + date + "(" + WEEKDAY_NAMES[date.getDayOfWeek().getValue()] + ")";
     }
 
     private static String describePois(List<PoiEntity> pois) {
@@ -270,11 +285,14 @@ public class AiPlanService {
                 .append(",价格").append(poi.getPrice())
                 .append(",时长").append(poi.getDurationMin())
                 .append(",室内").append(Boolean.TRUE.equals(poi.getIndoor()))
-                .append(",闭馆星期").append(poi.getClosedWeekday() == null ? "无" : poi.getClosedWeekday())
+                .append(",闭馆").append(poi.getClosedWeekday() == null
+                    ? "无" : WEEKDAY_NAMES[poi.getClosedWeekday()])
                 .append("]；");
         }
         return builder.toString();
     }
+
+    private static final String[] WEEKDAY_NAMES = {"", "周一", "周二", "周三", "周四", "周五", "周六", "周日"};
 
     private record Stop(Long poiId, String note) {
     }
