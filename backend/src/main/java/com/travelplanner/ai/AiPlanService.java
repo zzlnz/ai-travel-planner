@@ -101,7 +101,7 @@ public class AiPlanService {
         }
 
         String weather = amapService.weather(plan.getCity());
-        String prompt = buildModifyPrompt(plan, current, request, pois, weather);
+        String prompt = buildModifyPrompt(plan, current, request, pois, weather, usedAttractions);
         JsonNode root = parseJson(deepSeekClient.chat(prompt));
         List<PlanItemEntity> items = buildDayItems(
             plan,
@@ -120,25 +120,45 @@ public class AiPlanService {
         Map<Long, PoiEntity> poiMap,
         Set<Long> usedAttractions
     ) {
-        if (stops.isEmpty() || stops.size() > 6) {
-            throw new ApiException(500, "AI返回的每日POI数量需为1到6个");
+        int weekday = plan.getStartDate().plusDays(dayIndex - 1L).getDayOfWeek().getValue();
+        // AI可能返回无效、重复或闭馆的景点，这里剔除而不是让整次请求失败
+        List<Stop> valid = new ArrayList<>();
+        Set<Long> daySeen = new HashSet<>();
+        for (Stop stop : stops) {
+            PoiEntity poi = poiMap.get(stop.poiId());
+            if (poi == null || !daySeen.add(poi.getId())) {
+                continue;
+            }
+            if ("ATTRACTION".equals(poi.getCategory())) {
+                if (usedAttractions.contains(poi.getId())) {
+                    continue;
+                }
+                if (poi.getClosedWeekday() != null && poi.getClosedWeekday() == weekday) {
+                    continue;
+                }
+            }
+            valid.add(stop);
+        }
+        if (valid.isEmpty()) {
+            throw new ApiException(500, "AI返回的安排无效，请重试");
+        }
+        if (valid.size() > 6) {
+            valid = valid.subList(0, 6);
+        }
+        boolean hasAttraction = valid.stream()
+            .anyMatch(stop -> "ATTRACTION".equals(poiMap.get(stop.poiId()).getCategory()));
+        if (!hasAttraction) {
+            throw new ApiException(500, "AI返回的安排缺少景点，请重试");
         }
 
         List<PlanItemEntity> items = new ArrayList<>();
         PoiEntity previous = null;
         LocalTime previousEnd = null;
-        for (int index = 0; index < stops.size(); index++) {
-            Stop stop = stops.get(index);
+        for (int index = 0; index < valid.size(); index++) {
+            Stop stop = valid.get(index);
             PoiEntity poi = poiMap.get(stop.poiId());
-            if (poi == null) {
-                throw new ApiException(500, "AI选择了不存在的POI：" + stop.poiId());
-            }
-            if ("ATTRACTION".equals(poi.getCategory()) && !usedAttractions.add(poi.getId())) {
-                throw new ApiException(500, "AI重复安排了景点：" + poi.getName());
-            }
-            int weekday = plan.getStartDate().plusDays(dayIndex - 1L).getDayOfWeek().getValue();
-            if (poi.getClosedWeekday() != null && poi.getClosedWeekday() == weekday) {
-                throw new ApiException(500, "AI安排了闭馆景点：" + poi.getName());
+            if ("ATTRACTION".equals(poi.getCategory())) {
+                usedAttractions.add(poi.getId());
             }
 
             AmapService.RouteInfo route = previous == null ? null : amapService.route(previous, poi);
@@ -176,7 +196,8 @@ public class AiPlanService {
         for (JsonNode stopNode : stopsNode) {
             long poiId = stopNode.path("poiId").asLong(-1);
             if (!poiMap.containsKey(poiId)) {
-                throw new ApiException(500, "AI返回了无效poiId：" + poiId);
+                // 跳过无效ID，由buildDayItems统一过滤
+                continue;
             }
             stops.add(new Stop(poiId, stopNode.path("note").asText("")));
         }
@@ -241,7 +262,8 @@ public class AiPlanService {
         PlanModels.PlanView current,
         PlanModels.ModifyDayRequest request,
         List<PoiEntity> pois,
-        String weather
+        String weather,
+        Set<Long> usedAttractions
     ) {
         StringBuilder currentDay = new StringBuilder();
         current.items().stream()
@@ -254,13 +276,14 @@ public class AiPlanService {
             要修改第%s天，用户要求：%s。
             当前安排：%s
             可选POI：%s
-            规则：只输出这一天的JSON；安排2到5个POI，其中至少1个景点；最后一个POI选择酒店；不能使用其他天已经安排的景点；闭馆日不要安排。
+            规则：只输出这一天的JSON；安排2到5个POI，其中至少1个景点；最后一个POI选择酒店；闭馆日不要安排。
+            重要：标注了「已占用」的景点已被其他天使用，绝对不能选择；一天之内也不能重复同一个景点。
             只输出JSON，不要解释。格式：
             {"dayIndex":%s,"stops":[{"poiId":1,"note":"修改理由"}]}
             """.formatted(
             plan.getCity(), dayInfo(plan.getStartDate(), request.dayIndex()), plan.getTravelerCount(),
-            plan.getBudget(), weather, request.dayIndex(), request.message(), currentDay, describePois(pois),
-            request.dayIndex()
+            plan.getBudget(), weather, request.dayIndex(), request.message(), currentDay,
+            describePois(pois, usedAttractions), request.dayIndex()
         );
     }
 
@@ -278,6 +301,10 @@ public class AiPlanService {
     }
 
     private static String describePois(List<PoiEntity> pois) {
+        return describePois(pois, Set.of());
+    }
+
+    private static String describePois(List<PoiEntity> pois, Set<Long> usedAttractions) {
         StringBuilder builder = new StringBuilder();
         for (PoiEntity poi : pois) {
             builder.append(poi.getId()).append("=").append(poi.getName())
@@ -287,7 +314,11 @@ public class AiPlanService {
                 .append(",室内").append(Boolean.TRUE.equals(poi.getIndoor()))
                 .append(",闭馆").append(poi.getClosedWeekday() == null
                     ? "无" : WEEKDAY_NAMES[poi.getClosedWeekday()])
-                .append("]；");
+                .append("]");
+            if (usedAttractions.contains(poi.getId())) {
+                builder.append("(已占用,禁止选择)");
+            }
+            builder.append("；");
         }
         return builder.toString();
     }
