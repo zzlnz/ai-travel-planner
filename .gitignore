@@ -2,6 +2,8 @@
 .env
 .env.local
 .env.*.local
+deepseek-api.txt
+gaode-api.txt
 
 # Java
 backend/target/
@@ -20,6 +22,9 @@ frontend/dist/
 # OS
 .DS_Store
 Thumbs.db
+
+# WorkBuddy project data
+.workbuddy/
 
 # Generated evaluation output
 eval/results/*

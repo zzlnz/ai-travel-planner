@@ -1,32 +1,26 @@
 server:
   port: ${SERVER_PORT:8080}
-  shutdown: graceful
 
 spring:
   application:
     name: ai-travel-planner-backend
-  lifecycle:
-    timeout-per-shutdown-phase: 20s
-  mvc:
-    async:
-      request-timeout: 180000
-  jackson:
-    time-zone: Asia/Shanghai
+  config:
+    import:
+      - optional:file:../.env[.properties]
+      - optional:file:./.env[.properties]
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:ai_travel_planner}?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
-    username: ${MYSQL_USERNAME:travel}
-    password: ${MYSQL_PASSWORD:travel_change_me}
-  data:
-    redis:
-      host: ${REDIS_HOST:localhost}
-      port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD:travel_redis_change_me}
-      timeout: 3s
-      connect-timeout: 3s
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:ai_travel_planner}?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+    username: ${MYSQL_USERNAME:root}
+    password: ${MYSQL_PASSWORD:qqaa}
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema.sql
+  jackson:
+    time-zone: Asia/Shanghai
 
 mybatis-plus:
-  mapper-locations: classpath*:/mapper/**/*.xml
   configuration:
     map-underscore-to-camel-case: true
   global-config:
@@ -34,64 +28,15 @@ mybatis-plus:
     db-config:
       id-type: auto
 
-sa-token:
-  token-name: Authorization
-  timeout: 7200
-  active-timeout: 1800
-  is-concurrent: true
-  is-share: false
-  token-style: uuid
-  is-read-cookie: false
-  is-read-header: true
-  is-log: false
-
-management:
-  endpoints:
-    web:
-      exposure:
-        include: health,info
-  endpoint:
-    health:
-      show-details: never
-      probes:
-        enabled: true
-
 app:
-  ai:
-    planner:
-      model-id: ${PLANNER_MODEL_ID:}
-      base-url: ${PLANNER_BASE_URL:}
-      api-key: ${PLANNER_API_KEY:}
-    planner-fallback:
-      model-id: ${PLANNER_FALLBACK_MODEL_ID:}
-      base-url: ${PLANNER_FALLBACK_BASE_URL:}
-      api-key: ${PLANNER_FALLBACK_API_KEY:}
-    lightweight:
-      model-id: ${LIGHTWEIGHT_MODEL_ID:}
-      base-url: ${LIGHTWEIGHT_BASE_URL:}
-      api-key: ${LIGHTWEIGHT_API_KEY:}
-    lightweight-fallback:
-      model-id: ${LIGHTWEIGHT_FALLBACK_MODEL_ID:}
-      base-url: ${LIGHTWEIGHT_FALLBACK_BASE_URL:}
-      api-key: ${LIGHTWEIGHT_FALLBACK_API_KEY:}
-  agent:
-    max-tool-calling-round-trips: 8
-    poi-result-limit: 15
-    return-thinking: true
-    send-thinking: true
+  deepseek:
+    api-key: ${DEEPSEEK_API_KEY:}
+    base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
+    model-id: ${DEEPSEEK_MODEL_ID:deepseek-flash}
   amap:
-    web-service-key: ${AMAP_WEB_SERVICE_KEY:}
-    web-service-base-url: ${AMAP_WEB_SERVICE_BASE_URL:https://restapi.amap.com}
-    qps: 3
-    js-api-key: ${AMAP_JS_API_KEY:}
-    js-security-code: ${AMAP_JS_SECURITY_CODE:}
-  sse:
-    timeout-ms: 180000
-    heartbeat-ms: 15000
-  booking:
-    pay-timeout-seconds: 900
+    key: ${AMAP_WEB_SERVICE_KEY:}
+    base-url: ${AMAP_BASE_URL:https://restapi.amap.com}
 
 logging:
   level:
-    root: ${LOG_LEVEL_ROOT:info}
-    com.travelplanner: ${LOG_LEVEL_APP:info}
+    root: info
